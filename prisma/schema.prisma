@@ -1,0 +1,394 @@
+// CA Firm Practice OS — SQLite prototype schema
+// Mirrors docs/03-database.md with SQLite-friendly adaptations (JSON strings for arrays/vectors).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  PARTNER
+  MANAGER
+  EMPLOYEE
+}
+
+enum JobStatus {
+  DRAFT
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_ON_CLIENT
+  IN_REVIEW
+  COMPLETED
+  DELIVERED
+  CANCELLED
+}
+
+enum JobPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum DocumentStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum KnowledgeStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  REJECTED
+}
+
+enum ActivityType {
+  CLIENT_CREATED
+  CLIENT_UPDATED
+  JOB_CREATED
+  JOB_ASSIGNED
+  JOB_STATUS_CHANGED
+  COMMENT_ADDED
+  DOCUMENT_UPLOADED
+  KNOWLEDGE_PROPOSED
+  KNOWLEDGE_PUBLISHED
+  KNOWLEDGE_REJECTED
+  USER_INVITED
+  ROLE_CHANGED
+}
+
+enum NotificationType {
+  JOB_ASSIGNED
+  JOB_STATUS_CHANGED
+  KNOWLEDGE_REVIEW_REQUESTED
+  KNOWLEDGE_REVIEWED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         Role     @default(EMPLOYEE)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions             Session[]
+  createdClients       Client[]            @relation("ClientCreatedBy")
+  assignedJobs         Job[]               @relation("JobAssignee")
+  createdJobs          Job[]               @relation("JobCreatedBy")
+  statusChanges        JobStatusHistory[]
+  comments             Comment[]
+  uploadedDocuments    Document[]          @relation("DocumentUploadedBy")
+  documentVersions     DocumentVersion[]
+  createdKnowledge     KnowledgeArticle[]  @relation("KnowledgeCreatedBy")
+  reviewedKnowledge    KnowledgeArticle[]  @relation("KnowledgeReviewedBy")
+  knowledgeRevisions   KnowledgeRevision[]
+  aiConversations      AiConversation[]
+  activities           Activity[]
+  notifications        Notification[]
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Client {
+  id            String    @id @default(uuid())
+  legalName     String
+  tradeName     String?
+  pan           String?   @unique
+  gstin         String?   @unique
+  entityType    String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  state         String?
+  pincode       String?
+  primaryEmail  String?
+  primaryPhone  String?
+  notes         String?
+  archivedAt    DateTime?
+  createdById   String
+  createdBy     User      @relation("ClientCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  contacts        ClientContact[]
+  jobs            Job[]
+  documents       Document[]
+  activities      Activity[]
+  knowledge       KnowledgeArticle[]
+  aiConversations AiConversation[]
+
+  @@index([legalName])
+  @@index([archivedAt])
+}
+
+model ClientContact {
+  id        String   @id @default(uuid())
+  clientId  String
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  name      String
+  email     String?
+  phone     String?
+  roleLabel String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([clientId])
+}
+
+model Job {
+  id           String      @id @default(uuid())
+  clientId     String
+  client       Client      @relation(fields: [clientId], references: [id])
+  title        String
+  jobType      String
+  periodLabel  String?
+  status       JobStatus   @default(DRAFT)
+  priority     JobPriority @default(MEDIUM)
+  dueDate      DateTime?
+  description  String?
+  assigneeId   String?
+  assignee     User?       @relation("JobAssignee", fields: [assigneeId], references: [id])
+  createdById  String
+  createdBy    User        @relation("JobCreatedBy", fields: [createdById], references: [id])
+  completedAt  DateTime?
+  deliveredAt  DateTime?
+  archivedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  statusHistory   JobStatusHistory[]
+  comments        Comment[]
+  documents       Document[]
+  knowledge       KnowledgeArticle[]
+  activities      Activity[]
+  aiConversations AiConversation[]
+
+  @@index([clientId])
+  @@index([assigneeId])
+  @@index([status])
+  @@index([dueDate])
+}
+
+model JobStatusHistory {
+  id          String     @id @default(uuid())
+  jobId       String
+  job         Job        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  fromStatus  JobStatus?
+  toStatus    JobStatus
+  changedById String
+  changedBy   User       @relation(fields: [changedById], references: [id])
+  note        String?
+  createdAt   DateTime   @default(now())
+
+  @@index([jobId, createdAt])
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  jobId     String
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  body      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([jobId])
+}
+
+model Document {
+  id               String         @id @default(uuid())
+  clientId         String
+  client           Client         @relation(fields: [clientId], references: [id])
+  jobId            String?
+  job              Job?           @relation(fields: [jobId], references: [id])
+  title            String
+  status           DocumentStatus @default(PENDING)
+  currentVersionId String?        @unique
+  currentVersion   DocumentVersion? @relation("CurrentVersion", fields: [currentVersionId], references: [id])
+  archivedAt       DateTime?
+  uploadedById     String
+  uploadedBy       User           @relation("DocumentUploadedBy", fields: [uploadedById], references: [id])
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  searchText       String?
+
+  versions DocumentVersion[] @relation("DocumentVersions")
+
+  @@index([clientId])
+  @@index([jobId])
+  @@index([status])
+}
+
+model DocumentVersion {
+  id               String    @id @default(uuid())
+  documentId       String
+  document         Document  @relation("DocumentVersions", fields: [documentId], references: [id], onDelete: Cascade)
+  versionNumber    Int
+  storageKey       String
+  mimeType         String
+  byteSize         Int
+  checksumSha256   String?
+  originalFilename String
+  extractedText    String?
+  extractedMeta    String? // JSON
+  processingError  String?
+  createdById      String
+  createdBy        User      @relation(fields: [createdById], references: [id])
+  createdAt        DateTime  @default(now())
+
+  asCurrent Document?       @relation("CurrentVersion")
+  chunks    DocumentChunk[]
+
+  @@unique([documentId, versionNumber])
+}
+
+model DocumentChunk {
+  id                   String           @id @default(uuid())
+  sourceType           String // DOCUMENT_VERSION | KNOWLEDGE_REVISION
+  documentVersionId    String?
+  documentVersion      DocumentVersion? @relation(fields: [documentVersionId], references: [id], onDelete: Cascade)
+  knowledgeRevisionId  String?
+  knowledgeRevision    KnowledgeRevision? @relation(fields: [knowledgeRevisionId], references: [id], onDelete: Cascade)
+  clientId             String?
+  jobId                String?
+  chunkIndex           Int
+  content              String
+  tokenCount           Int?
+  embeddingModel       String           @default("none")
+  metadata             String? // JSON
+  createdAt            DateTime         @default(now())
+
+  @@index([clientId])
+  @@index([jobId])
+  @@index([sourceType])
+  @@index([documentVersionId])
+  @@index([knowledgeRevisionId])
+}
+
+model KnowledgeArticle {
+  id                String          @id @default(uuid())
+  title             String
+  status            KnowledgeStatus @default(DRAFT)
+  sourceJobId       String?
+  sourceJob         Job?            @relation(fields: [sourceJobId], references: [id])
+  clientId          String?
+  client            Client?         @relation(fields: [clientId], references: [id])
+  tags              String          @default("[]") // JSON array
+  createdById       String
+  createdBy         User            @relation("KnowledgeCreatedBy", fields: [createdById], references: [id])
+  reviewedById      String?
+  reviewedBy        User?           @relation("KnowledgeReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt        DateTime?
+  publishedAt       DateTime?
+  currentRevisionId String?         @unique
+  currentRevision   KnowledgeRevision? @relation("CurrentRevision", fields: [currentRevisionId], references: [id])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  searchText        String?
+
+  revisions KnowledgeRevision[] @relation("ArticleRevisions")
+
+  @@index([status])
+}
+
+model KnowledgeRevision {
+  id             String           @id @default(uuid())
+  articleId      String
+  article        KnowledgeArticle @relation("ArticleRevisions", fields: [articleId], references: [id], onDelete: Cascade)
+  revisionNumber Int
+  summary        String
+  bodyMarkdown   String
+  checklist      String? // JSON
+  citations      String? // JSON
+  createdById    String
+  createdBy      User             @relation(fields: [createdById], references: [id])
+  createdAt      DateTime         @default(now())
+
+  asCurrent KnowledgeArticle? @relation("CurrentRevision")
+  chunks    DocumentChunk[]
+
+  @@unique([articleId, revisionNumber])
+}
+
+model AiConversation {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  clientId  String?
+  client    Client?  @relation(fields: [clientId], references: [id])
+  jobId     String?
+  job       Job?     @relation(fields: [jobId], references: [id])
+  title     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages AiMessage[]
+
+  @@index([userId])
+  @@index([clientId])
+  @@index([jobId])
+}
+
+model AiMessage {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String // user | assistant | system
+  content        String
+  citations      String? // JSON
+  tokenUsage     String? // JSON
+  model          String?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId])
+}
+
+model Activity {
+  id        String       @id @default(uuid())
+  type      ActivityType
+  actorId   String?
+  actor     User?        @relation(fields: [actorId], references: [id])
+  clientId  String?
+  client    Client?      @relation(fields: [clientId], references: [id])
+  jobId     String?
+  job       Job?         @relation(fields: [jobId], references: [id])
+  metadata  String       @default("{}") // JSON
+  createdAt DateTime     @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([jobId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String?
+  href      String?
+  readAt    DateTime?
+  metadata  String           @default("{}") // JSON
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+}
