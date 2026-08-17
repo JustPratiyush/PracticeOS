@@ -56,12 +56,14 @@ export async function POST(req: Request) {
     return res;
   } catch (e) {
     console.error("[auth/login]", e);
-    return NextResponse.json(
-      {
-        error: "INTERNAL",
-        message: e instanceof Error ? e.message : "Login failed",
-      },
-      { status: 500 },
-    );
+    const message =
+      e instanceof Error &&
+      (e.message.includes("DATABASE_URL") ||
+        e.message.includes("SESSION_SECRET"))
+        ? "Server is misconfigured. Contact your administrator."
+        : e instanceof Error
+          ? e.message
+          : "Login failed";
+    return NextResponse.json({ error: "INTERNAL", message }, { status: 500 });
   }
 }

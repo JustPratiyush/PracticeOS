@@ -53,8 +53,9 @@ Copy [`.env.example`](.env.example) → `.env`.
 
 | Variable | Required? | What it’s for |
 |----------|-----------|----------------|
-| `DATABASE_URL` | Yes | Local SQLite (`file:./dev.db`) |
-| `SESSION_SECRET` | Yes | Signs login cookies — any long random string |
+| `DATABASE_URL` | Yes | Local: `file:./dev.db`. Production: Turso `libsql://…` URL |
+| `DATABASE_AUTH_TOKEN` | Production only | Turso auth token when `DATABASE_URL` starts with `libsql://` |
+| `SESSION_SECRET` | Yes | Signs login cookies — any long random string (32+ chars in production) |
 | `ANTHROPIC_API_KEY` | **Recommended** for real AI | Claude for Ask AI + knowledge drafting. From [console.anthropic.com](https://console.anthropic.com/). Without it, AI still works via a grounded **mock**. |
 | `ANTHROPIC_MODEL` | Optional | Defaults to `claude-sonnet-4-20250514` |
 | `AI_ENABLED` | Optional | Set `false` to kill-switch AI (`503`) |
@@ -62,6 +63,25 @@ Copy [`.env.example`](.env.example) → `.env`.
 **You do not need yet:** OpenAI, WhatsApp, email provider, Cloudflare R2, Inngest — those are later phases.
 
 To enable live Claude: put your key in `.env`, restart `npm run dev`, then use **Ask AI** or **Propose article**.
+
+### Deploy to Vercel (production)
+
+Local SQLite files (`file:./dev.db`) do not work on Vercel. Use a hosted [Turso](https://turso.tech) database (SQLite-compatible, free tier).
+
+1. Create a Turso database and copy its **libsql URL** and **auth token**.
+2. In Vercel → **Settings → Environment Variables**, add for **Production** (and Preview if you use it):
+   - `DATABASE_URL` = `libsql://your-db-name-your-org.turso.io`
+   - `DATABASE_AUTH_TOKEN` = your Turso token
+   - `SESSION_SECRET` = a long random string (32+ chars)
+   - `ANTHROPIC_API_KEY` = optional for now (mock AI works without it)
+3. Redeploy. The build runs `prisma migrate deploy` automatically.
+4. Seed demo users once (from your machine):
+
+```bash
+DATABASE_URL="libsql://…" DATABASE_AUTH_TOKEN="…" npx prisma db seed
+```
+
+Then log in with `manager@demo.firm` / `password123`.
 
 ### Prototype notes / gaps vs full spec
 
